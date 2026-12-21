@@ -1,0 +1,226 @@
+BAIOM DASHBOARD  |  Integration checklist
+==========================================
+
+Release boundary
+----------------
+The review build uses synthetic data on every fresh load. There are no connected
+accounts or publishing permissions. No API request runs until the operator selects
+a sync option. Imported or fetched data remains in the current tab. Reloading
+starts a new demo. Approval decisions work only in the demo and send nothing.
+Treat exported CSV and JSON as private. Never post keys, invoices, raw analytics,
+customer names or private snapshots in the repository, issues or pull requests.
+
+What to provide first
+---------------------
+[ ] A private HTTPS dashboard origin and same-origin reverse proxy to FastAPI.
+    Supply staging and production hostnames, environment name and allowed callback
+    URLs. Serve the built index at the origin root behind the sign-in gate.
+[ ] Supabase project reference, Auth issuer and audience, owner user ID, MFA
+    policy, sign-in callback and sign-out URLs. Handle the session server-side.
+    The browser sends the existing same-origin session cookie on read requests.
+    Add secure HttpOnly cookies, expiry, logout, access logs and revocation.
+[ ] An owner-only list of workspaces with stable opaque IDs, personal flag,
+    display name, sector, reporting timezone, authorized destinations, objectives,
+    contract dates, publication targets and permissions. Include campaign IDs,
+    master IDs, revision IDs, placement IDs, platform account IDs, post IDs and
+    campaign-to-account mappings upstream. The UI uses UTC dates and USD.
+    Normalize time zones and currency in the reporting service before aggregation.
+[ ] Agree on reporting definitions and policy. The demo uses a 98% unattended
+    clearance target and 10% assignment cap. An earlier table used 90% and 15%.
+    Resolve that difference before activation. The demo time allowance is 30
+    minutes per week and attribution window is 7 days. Neither is a commitment.
+    Confirm the monthly cohort timezone, week boundary and emergency rules.
+[ ] Supply an authorized example of each API response below, redacted for testing.
+    Match definition_version, day coverage, currency, null semantics and ownership.
+    Confirm a single trusted as-of watermark across all six endpoints.
+
+Connector inventory
+-------------------
+Secrets belong in the server's secret manager. The empty .env.example is a list
+of suggested deployment inputs. No frontend process reads provider keys. Give
+the integration engineer secret references and scopes through a private channel.
+
+[ ] PostgreSQL and Supabase. Provide the private connection secret reference,
+    restricted read role, row-level policies, workspace membership function,
+    materialized views, refresh schedule and a reader for cross-workspace budgets.
+    Validate account scope on every request, cursor and join. Browser-supplied
+    scope, IDs and timestamps are filters only. Log the view, principal, scope,
+    definition version and watermark. Return private, no-store responses.
+[ ] Instagram and Facebook. Provide Meta app ID and secret reference, approved
+    read scopes, page and professional account IDs, token references, expiration
+    and refresh owner. Verify readback for each enabled placement and format.
+[ ] TikTok. Provide developer app key, secret reference, approved analytics scopes,
+    account identifiers, token references and refresh dates. Confirm access to
+    each requested metric. Use null when a metric is unavailable.
+[ ] YouTube if used. Provide project ID, OAuth client reference, channel IDs,
+    analytics scopes, refresh-token references, quota and reset window.
+[ ] Paid media. Supply ad account IDs, approved reporting access, billed currency,
+    fee treatment, campaign/ad/creative mapping and paid-vs-organic split.
+    Allocate a placement and its spend once. Do not count boosted distribution
+    twice. Confirm how shared brand-level follower changes will be assigned.
+[ ] Outcomes. Supply GA4 property and service identity, UTM naming rules, site
+    event names, consent rules, GBP location IDs if applicable, booking/POS/CRM
+    or redemption sources, campaign join keys, deduplication keys, refunds and
+    attribution model. Keep unmatched observations separate. Use a single primary
+    conversion definition per comparison. Do not infer sales from engagement.
+[ ] Work orders and reviews. Supply the authorized intake or manual brief source,
+    deadlines, owner assignment and touch ledger, status history, approved master
+    versions, revisions, QA results, release receipts and incident records.
+    Include holds, audit selections, abandoned items, manual scheduling, time
+    reservations, repeat touches, human follow-up and cancellation corrections.
+    Email intake, if used, stays upstream. Only send sanitized task summaries.
+[ ] Production costs. Supply provider usage by job, model and render prices,
+    compute/storage/API invoices, allocation rules, retry and failed-attempt
+    costs, and unallocated overhead. Keep labor separate. Confirm USD conversion
+    date and whether the numerator uses period expense or reconciled master cost.
+[ ] Infrastructure. Supply AWS account/region, read-only workload identity,
+    EventBridge schedules, SQS queue and DLQ names, ECS/Lambda worker dimensions,
+    capacity limits, CloudWatch namespaces, Sentry org/project and read-secret
+    reference, API quotas, latest successful sync times, thresholds and owner
+    escalation path. Set expected freshness per source and track failed pulls.
+[ ] Assets. Supply private S3 bucket, account prefixes, retention policy, rights
+    and evidence manifests, permitted live destinations and deletion procedure.
+    Keep raw media out of the snapshot. Public post links are optional.
+[ ] Pilot and release. Select representative accounts and comparable historical
+    windows. Reconcile totals with platform reports and billing before trusting
+    production numbers. Validate that one workspace cannot read another's data.
+
+How the dashboard receives data
+-------------------------------
+Option 1  |  Import a JSON file
+Open Data sources and download sample JSON, or run node sample.mjs > demo.snapshot.json.
+Replace every fixture with your normalized data. Use Import JSON. No upload is
+performed. For short histories set from to the first covered day. Prior-period
+comparisons are suppressed when the history is insufficient. Dashboard presets
+use 7, 30 and 90 inclusive days ending at asOf. Allow 180 days for all comparisons.
+
+Option 2  |  Load from API
+Implement GET /api/v1/dashboard returning the exact JSON file shape with
+Content-Type application/json. The route is a convenience aggregation endpoint
+proposed by this dashboard. Use the deployment's signed-in session, never an
+embedded bearer token. Local file viewers support option 1 only.
+
+Option 3  |  Sync blueprint routes
+The included client implements a proposed field binding for the six read routes
+in the technical blueprint. The actual upstream payloads still need confirmation.
+The backend must enforce owner access to the full authorized portfolio, including
+the global owner ledger. Never expose this app as a client portal.
+
+Every collection takes scope=authorized, days=180, limit=500 and optional cursor
+and as_of. The portfolio response pins the timestamp. Subsequent pages and routes
+must return that exact timestamp and the same coverage.from date. Return UTC ISO
+timestamps with Z. The UTC date part is the last covered day. Use keyset cursors.
+A collection returns an object like this one.
+
+{
+  "items": [],
+  "next_cursor": null,
+  "as_of": "2026-12-20T23:59:59Z",
+  "definition_version": "baiom.dashboard.v1",
+  "coverage": {"from": "2026-06-24", "missing": []}
+}
+
+GET /v1/portfolio                    Each item has account and campaigns[].
+GET /v1/workspaces/{id}/posts        Each item is a daily Fact for that account.
+GET /v1/today                        Each item is an open Task.
+GET /v1/experiments                  Each item is a fixed-age post Experiment.
+GET /v1/operations                   One item wraps policy. Other items wrap job.
+GET /v1/health                       Each item is a daily Service reading.
+
+Return at most 500 items per page. Limits are 500 pages per collection, 25 MB
+combined and 15 seconds per sync attempt. The client requests up to four
+workspace collections concurrently with the other independent collections.
+Use the consolidated endpoint and server-side rollups for larger installations.
+On failure the previous in-memory snapshot stays visible. No partial snapshot is
+committed to the UI. A successful refresh resets local filters and demo decisions.
+
+Data dictionary
+---------------
+src/model.ts is the executable definition. Use exact field names, explicit nulls
+where supported, and arrays even when empty. Do not send extra fields. IDs use
+1–80 letters, digits, underscores or hyphens. Reserve all for filters.
+Dates use YYYY-MM-DD. Money arrives as nonnegative integer USD cents. Durations
+are in the units indicated below. Unavailable social observations must stay null.
+Emit explicit missing rows with null metrics for expected but unavailable feeds
+and list coverage gaps in policy.missing. Omission means there was no observation
+to include. Do not omit a failed source and present a partial total as complete.
+
+Root
+  version = 1, from, asOf, clients[], campaigns[], performance[], production[],
+  services[], tasks[], experiments[], policy.
+
+Client
+  id, name, sector, personal (boolean), baseline, target, sync.
+  Baseline and target are comparable 30-day conversion counts or null. Sync is
+  the last successful UTC reporting day or null. Supply stable display names.
+Campaign
+  id, client (Client.id), name. Campaign IDs are unique across the snapshot.
+Fact
+  day, campaign, channel, paid (boolean), posts, impressions, engagements,
+  clicks, conversions, spendCents, valueCents, netFollowers, unmatched.
+  Unique per day, campaign, channel and paid status. Supported channels are
+  Instagram, TikTok, YouTube and Facebook. Counts allow null. Only netFollowers
+  may be negative. Use day deltas, never cumulative views summed across days.
+  Conversions are deduplicated attributed actions. Value is attributed revenue.
+  Allocate unmatched observations once to their reporting bucket, never sales.
+  Engagement rate = engagements / impressions. CVR = conversions / clicks.
+  ROAS = attributed value / ad spend. A missing operand leaves the result blank.
+Job
+  day, client, delivered, human, hours, costCents, enrolled, cleared, held,
+  firstPass, due, handsOff, promised, revisions, touches, approved.
+  Unique per day and client. Enroll once on first complete QA. Anchor human
+  assignments, unattended clearance, first pass and held counts to enrollment
+  day. Keep holds and failures in enrolled. Human counts distinct owner-assigned
+  masters, including audits. Cleared excludes all human work. Record repeated
+  touches separately. Never count retries, crops or alternate exports as masters.
+  Due and handsOff refer to the same due-date cohort. HandsOff requires every
+  due placement confirmed live with zero human execution. Delivered counts
+  verified live masters on completion day. Hours is summed elapsed time for those
+  masters. Promised, approved and revisions are period activity. Unit cost divides
+  attributable expense, including failed attempts, by verified live masters.
+  Emit explicit zero rows for known idle days. Mark unavailable feeds as missing.
+Service
+  day, name, requests, errors, costCents, queue, capacity, latencyMs, oldestMinutes,
+  quota, slackMinutes, syncMinutes. Unique per service/day. Report a current row
+  for every included service. Quota is remaining percent or null. Deadline slack
+  may be signed or null. Latency is p95 in milliseconds. Queue and capacity share
+  units. Requests and failed attempts use the same scope. Availability is
+  successful requests divided by requests, not wall-clock uptime. Infrastructure
+  spend can overlap allocated job costs. Do not add the two views together.
+Task
+  id, kind (action or approval), title, detail, due, client (ID or null for
+  agency), severity (High, Medium or Low). Use short, redacted descriptions.
+Experiment
+  id, campaign, channel, day (publication), age (1, 7 or 28 days), paid, hook,
+  format, seconds, offer, url, reach, views, watchSeconds, shares, saves,
+  profileVisits, retained. Use one observation per globally unique placement ID
+  and age. Use null for unavailable counts and URLs. Use an HTTPS post URL on
+  the supported platform domains. Retained counts completed views. A hook's
+  mean save rate weights eligible posts equally. Standard error requires at least
+  two eligible posts. Never sum reach across platforms as unique people.
+Policy
+  ownerCap and clearanceGoal are whole percentages. timeBudget (nullable), spent
+  and reserved are weekly minutes. Use a single agency ledger, including personal
+  work. overheadCents is monthly unallocated spend. attributionDays is the
+  conversion window. missing is a list of short feed or coverage warnings.
+  Remaining slots = floor(enrolled × ownerCap / 100) minus distinct assignments
+  in the current UTC month. The upstream allocator must enforce this at admission
+  and enforce time independently. The dashboard observes those controls.
+
+Release checks and excluded writes
+----------------------------------
+[ ] Agree on six-hour incremental pulls and daily reconciliation, or specify a
+    different schedule. Retain raw pages privately. Upsert by account, post ID,
+    metric, dimension and measurement window. Commit checkpoints only after
+    durable storage. Reprocess overlaps for delayed corrections. Version rollups.
+[ ] Verify a stale feed, expired grant, missing metric, duplicate page, cross-
+    account row, interrupted pull, zero denominator, held work, cost correction,
+    owner overrun and disabled workspace. Test keyboard and touch navigation.
+[ ] Confirm redaction, sign-out and cache isolation, deployment rollback and
+    retention for exported files. Run a representative-volume browser test.
+[ ] Production writes remain disabled. A separate reviewed integration is needed
+    for /v1/reviews/{id}, /v1/briefs, /v1/uploads and /v1/workspaces/{id}/pause.
+    Supply the authenticated actor, assignment, exact revision and manifest digest,
+    idempotency rules, stale-version rejection, audit receipt and authorization
+    matrix before enabling reviews. Publishing requires independent permission.
+    Nothing in this dashboard approves a release or sends a client message.
